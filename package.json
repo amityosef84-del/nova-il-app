@@ -1,0 +1,15 @@
+{
+  "name": "nova-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "מערכת הניהול הפנימית של נובה – שערים, גדרות, מעקות ופרגולות",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test test/*.test.js",
+    "preview": "node scripts/build-preview.js",
+    "create-manager": "node scripts/create-user.js"
+  }
+}
