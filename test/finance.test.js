@@ -41,3 +41,11 @@ test('תוכנית תשלומים מתחלקת בדיוק לסכום', () => {
   assert.equal(p.length, 3);
   assert.equal(Math.round(p.reduce((a, x) => a + x.amount, 0) * 100) / 100, 33333);
 });
+
+import { normalizeDbUrl } from '../server/db.js';
+test('כתובת מסד מ-Supabase: סוגריים וסלאש בסיסמה', () => {
+  assert.equal(normalizeDbUrl('postgresql://postgres.abc:[pa/ss@1]@aws-1-eu-west-1.pooler.supabase.com:6543/postgres'),
+    'postgresql://postgres.abc:pa%2Fss%401@aws-1-eu-west-1.pooler.supabase.com:6543/postgres');
+  assert.equal(normalizeDbUrl('postgresql://u:simple@h:6543/postgres'), 'postgresql://u:simple@h:6543/postgres');
+  assert.equal(normalizeDbUrl('postgresql://u:a%2Fb@h:6543/postgres'), 'postgresql://u:a%2Fb@h:6543/postgres');
+});

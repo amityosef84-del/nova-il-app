@@ -9,7 +9,7 @@ export default async (req, context) => {
   try {
     api ??= makeApi(await getDb());
   } catch (e) {
-    console.error(e);
+    console.error('DB connect failed:', e.code || e.name); // בלי פרטי החיבור, כדי שהסיסמה לא תופיע ביומן
     return Response.json({ error: 'אין חיבור למסד הנתונים. צריך לבדוק את DATABASE_URL בהגדרות של Netlify.' }, { status: 503 });
   }
   const url = new URL(req.url);

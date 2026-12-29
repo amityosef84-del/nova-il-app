@@ -56,7 +56,18 @@ CREATE TABLE IF NOT EXISTS audit(id serial PRIMARY KEY, user_id int, action text
 export { NOW };
 
 // Postgres אמיתי (Supabase). מומלץ ה-Transaction pooler (פורט 6543) כי Netlify מריץ פונקציות קצרות.
+// מתקן כתובת שהודבקה מ-Supabase: מוריד סוגריים מרובעים סביב הסיסמה ומקודד בה תווים כמו / או @
+export function normalizeDbUrl(u) {
+  const m = String(u || '').trim().match(/^(postgres(?:ql)?:\/\/)([^:/@]+):(.*)@([^@]+)$/);
+  if (!m) return String(u || '').trim();
+  let [, proto, user, pass, rest] = m;
+  pass = pass.replace(/^\[(.*)\]$/, '$1');
+  try { pass = decodeURIComponent(pass); } catch {}
+  return `${proto}${user}:${encodeURIComponent(pass)}@${rest}`;
+}
+
 async function pgAdapter(url) {
+  url = normalizeDbUrl(url);
   const { default: postgres } = await import('postgres');
   const sql = postgres(url, { prepare: false, max: 1, idle_timeout: 20, connect_timeout: 10, ssl: url.includes('localhost') ? false : 'require' });
   const make = conn => ({
