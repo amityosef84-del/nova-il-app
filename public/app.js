@@ -635,7 +635,7 @@ ROUTES.users = async () => {
 // ---------- חיבורים והגדרות ----------
 ROUTES.settings = async () => {
   if (me.role !== 'manager') return go('home');
-  const [i, plan] = await Promise.all([GET('/api/integrations'), GET('/api/settings/payment-plan')]);
+  const [i, plan, keys] = await Promise.all([GET('/api/integrations'), GET('/api/settings/payment-plan'), DEMO ? [] : GET('/api/passkeys').catch(() => [])]);
   const card = (title, ok, okTxt, body) => `<div class="card"><div class="ttl-row"><h3>${title}</h3><span class="pill ${ok ? 'dark' : ''}">${ok ? okTxt : 'לא מחובר'}</span></div>${body}</div>`;
   app.innerHTML = shell(`
     ${card('Google: דרייב ומייל', i.drive.connected, 'מחובר', `<p class="s">מסמכים מהטלפון נכנסים ל: לקוחות ← שנה ← "שם לקוח - מספר הזמנה". מסמכים חודשיים לרואה החשבון נכנסים לתיקייה לפי חודש. לידים מהטופס באתר נקראים מהמייל (קריאה בלבד).</p>
@@ -645,7 +645,8 @@ ROUTES.settings = async () => {
     ${card('לידים מהאתר', i.leads.webhook || i.leads.wordpress || i.leads.gmail, 'מחובר', `<p class="s">כל פנייה מהטופס באתר שמגיעה למייל נכנסת לכאן כל 15 דקות, עם שעה, שם וטלפון.</p><p class="note">${i.leads.gmail ? 'מחפש במייל: ' + esc(i.leads.query) : 'יעבוד אחרי חיבור חשבון Google.'}</p>`)}
     ${card('התראות לטלפון', i.push.configured, 'פעיל', `<p class="s">התראה על ליד חדש, הזמנה חדשה ותשלום שנדרש.</p><div class="btns"><button class="btn ol sm" id="push">הפעלת התראות בטלפון הזה</button><button class="btn ol sm" id="ptest">שליחת התראת בדיקה</button></div>
       <p class="note">באייפון: קודם "הוספה למסך הבית" מ-Safari, ונכנסים דרך האייקון. באנדרואיד אפשר ישר מ-Chrome.</p>`)}
-    ${card('זיהוי פנים', false, '', `<p class="s">"סקור אותי": כניסה עם Face ID אחרי שמוסיפים את האפליקציה למסך הבית.</p><p class="note">יופעל אחרי ההעלאה לאוויר, כי הוא דורש כתובת קבועה מאובטחת.</p>`)}
+    ${card('זיהוי פנים', keys.length > 0, keys.length === 1 ? 'פעיל במכשיר אחד' : `פעיל ב-${keys.length} מכשירים`, `<p class="s">"סקור אותי": כניסה עם Face ID בלי סיסמה. מפעילים פעם אחת בכל מכשיר.</p>
+      ${passkeySupported() ? '<div class="btns"><button class="btn ol sm" id="pkset">הפעלה במכשיר הזה</button><button class="btn ol sm" id="pkmine">המכשירים שלי</button></div>' : '<p class="note">המכשיר הזה לא תומך בזיהוי פנים.</p>'}`)}
     <div class="card"><h3>חלוקת תשלומים לברירת מחדל</h3><p class="s">${plan.map(p => `${esc(p.label)} ${esc(p.percent)}%`).join(' · ')}</p><div class="btns"><button class="btn ol sm" id="plan">שינוי</button></div></div>
     ${DEMO ? '<div class="btns"><button class="btn ol sm" id="reset">איפוס נתוני הדוגמה</button></div>' : ''}`, { title: 'חיבורים והגדרות' });
   $('#plan').onclick = () => planForm(plan, async p => { await run(() => PUT('/api/settings/payment-plan', { plan: p }), 'נשמר'); ROUTES.settings(); });
@@ -653,6 +654,8 @@ ROUTES.settings = async () => {
   $('#ptest').onclick = async () => { if (DEMO) return toast('בתצוגה אין התראות'); const r = await run(() => POST('/api/push/test')); toast(r.sent ? `נשלחה התראה ל-${r.sent} מכשירים` : 'אין עדיין מכשיר עם התראות פעילות'); };
   $('#dimp') && ($('#dimp').onclick = async () => { const r = await run(() => POST('/api/drive/import-customers')); toast(`נוספו ${r.added} הזמנות מהדרייב${r.linked ? `, ${r.linked} חוברו לתיקייה` : ''}`); });
   $('#dsync') && ($('#dsync').onclick = async () => { const r = await run(() => POST('/api/documents/sync')); toast(`הועלו ${r.uploaded} מסמכים${r.left ? `, נשארו ${r.left}` : ''}`); });
+  $('#pkset') && ($('#pkset').onclick = async () => { if (await passkeyRegister()) ROUTES.settings(); });
+  $('#pkmine') && ($('#pkmine').onclick = accountSheet);
   $('#reset') && ($('#reset').onclick = () => { window.NovaDemo.reset(); toast('נתוני הדוגמה אופסו'); ROUTES.settings(); });
 };
 async function enablePush() {
