@@ -49,7 +49,9 @@ export function makeApi(db) {
   on('POST', '/api/setup', async ({ body, out }) => {
     if (!process.env.SETUP_KEY) throw httpError(503, 'קוד ההקמה (SETUP_KEY) עוד לא הוגדר ב-Netlify');
     if (await db.one('SELECT 1 FROM users LIMIT 1')) throw httpError(409, 'כבר יש משתמשים במערכת');
-    if (body.key !== process.env.SETUP_KEY) throw httpError(401, 'קוד ההקמה לא נכון');
+    // השוואה סלחנית: בלי רווחים, מרכאות או הבדל באותיות גדולות (הטלפון לפעמים מוסיף אות גדולה או רווח)
+    const norm = v => String(v ?? '').normalize('NFC').trim().replace(/^["'“”]+|["'“”]+$/g, '').trim().toLowerCase();
+    if (!norm(body.key) || norm(body.key) !== norm(process.env.SETUP_KEY)) throw httpError(401, 'קוד ההקמה לא נכון. צריך להקליד בדיוק את הערך של SETUP_KEY ב-Netlify.');
     const username = String(body.username || '').trim().toLowerCase();
     if (!/^[a-z0-9._-]{3,32}$/.test(username)) throw httpError(400, 'שם משתמש באנגלית, 3–32 תווים');
     const r = await db.one('INSERT INTO users(username,name,role,pass_hash) VALUES($1,$2,$3,$4) RETURNING id', [username, String(body.name || username).trim(), 'manager', hashPassword(body.password)]);

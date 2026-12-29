@@ -112,7 +112,7 @@ ROUTES.login = async () => {
 function setupView(st) {
   app.innerHTML = `<div class="login">${LOGO}<div class="panel"><h1 class="center">הקמת <b>המערכת</b></h1>
     ${st.enabled ? `<p class="sub center">עוד אין משתמשים. פותחים כאן את המנהל הראשון, ואת השאר מוסיפים אחר כך ממסך ניהול משתמשים.</p>
-    <form id="sf"><label for="s0">קוד הקמה (מההגדרות ב-Netlify)</label><input id="s0" name="key" type="password" autocomplete="off" required>
+    <form id="sf"><label for="s0">קוד הקמה (מההגדרות ב-Netlify)</label><input id="s0" name="key" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" dir="ltr" required>
     <label for="s1">השם שלך</label><input id="s1" name="name" required><label for="s2">שם משתמש (באנגלית)</label><input id="s2" name="username" autocapitalize="none" required pattern="[a-z0-9._-]{3,32}">
     <label for="s3">סיסמה (לפחות 8 תווים)</label><input id="s3" name="password" type="password" autocomplete="new-password" minlength="8" required>
     <div class="btns"><button class="btn wide">פתיחת המנהל הראשון</button></div></form>` : '<p class="sub center">כדי להתחיל צריך להגדיר SETUP_KEY בהגדרות של Netlify.</p>'}</div></div>`;

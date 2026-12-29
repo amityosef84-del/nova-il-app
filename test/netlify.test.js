@@ -16,7 +16,7 @@ test('פונקציית Netlify: הקמה ראשונה, כניסה וליד מ-We
   };
   assert.deepEqual((await call('GET', '/api/setup')).body, { needed: true, enabled: true });
   assert.equal((await call('POST', '/api/setup', { key: 'wrong', username: 'amit', password: 'secret-pass' })).status, 401);
-  assert.equal((await call('POST', '/api/setup', { key: 'setup-test-key', username: 'amit', name: 'עמית', password: 'secret-pass' })).status, 200);
+  assert.equal((await call('POST', '/api/setup', { key: ' Setup-Test-Key ', username: 'amit', name: 'עמית', password: 'secret-pass' })).status, 200);
   assert.equal((await call('POST', '/api/setup', { key: 'setup-test-key', username: 'x', password: 'secret-pass' })).status, 409);
   assert.equal((await call('GET', '/api/bootstrap')).body.user.username, 'amit');
   // טופס של אלמנטור נשלח כ-form-urlencoded
