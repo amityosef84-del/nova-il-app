@@ -90,6 +90,7 @@ app.addEventListener('click', async e => {
 
 // ---------- כניסה ----------
 ROUTES.login = async () => {
+  if (!DEMO) { const st = await GET('/api/setup').catch(() => null); if (st?.needed) return setupView(st); }
   app.innerHTML = `<div class="login">${LOGO}<div class="panel">
     <h1 class="center">מערכת <b>ניהול</b></h1>
     <form id="lf"><label for="lu">שם משתמש</label><input id="lu" name="username" autocomplete="username" autocapitalize="none" required>
@@ -106,6 +107,17 @@ ROUTES.login = async () => {
   };
   $('#faceid').onclick = () => toast('זיהוי פנים יופעל אחרי ההעלאה לאוויר');
 };
+
+// הקמה ראשונה: פתיחת המנהל הראשון עם קוד ההקמה שהוגדר ב-Netlify
+function setupView(st) {
+  app.innerHTML = `<div class="login">${LOGO}<div class="panel"><h1 class="center">הקמת <b>המערכת</b></h1>
+    ${st.enabled ? `<p class="sub center">עוד אין משתמשים. פותחים כאן את המנהל הראשון, ואת השאר מוסיפים אחר כך ממסך ניהול משתמשים.</p>
+    <form id="sf"><label for="s0">קוד הקמה (מההגדרות ב-Netlify)</label><input id="s0" name="key" type="password" autocomplete="off" required>
+    <label for="s1">השם שלך</label><input id="s1" name="name" required><label for="s2">שם משתמש (באנגלית)</label><input id="s2" name="username" autocapitalize="none" required pattern="[a-z0-9._-]{3,32}">
+    <label for="s3">סיסמה (לפחות 8 תווים)</label><input id="s3" name="password" type="password" autocomplete="new-password" minlength="8" required>
+    <div class="btns"><button class="btn wide">פתיחת המנהל הראשון</button></div></form>` : '<p class="sub center">כדי להתחיל צריך להגדיר SETUP_KEY בהגדרות של Netlify.</p>'}</div></div>`;
+  $('#sf') && ($('#sf').onsubmit = async e => { e.preventDefault(); const r = await run(() => POST('/api/setup', formData(e.target)), 'המנהל הראשון נפתח'); me = r.user; go('home'); });
+}
 
 // ---------- מסך הבית ----------
 ROUTES.home = async () => {
@@ -312,9 +324,10 @@ async function uploadForm({ order_id = null, type = '', after }) {
       e.preventDefault();
       const d = formData(e.target), f = el.querySelector('#u1').files[0];
       if (!f) return;
-      if (f.size > 20e6) return toast('הקובץ גדול מ-20MB');
+      if (!f.type.startsWith('image/') && f.size > 4e6) return toast('הקובץ גדול מ-4MB. אפשר לצלם את המסמך במקום.');
       el.querySelector('#ub').disabled = true; el.querySelector('#ub').textContent = 'מעלה…';
       const data = await shrink(f);
+      if (data.length * 0.75 > 4.2e6) { el.querySelector('#ub').disabled = false; el.querySelector('#ub').textContent = 'העלאה'; return toast('הקובץ גדול מ-4MB'); }
       const target = order_id || (d.target && d.target !== 'month' ? +d.target : null);
       try { await run(() => POST('/api/documents', { data, filename: f.name, doc_type: d.doc_type, order_id: target, month: target ? null : d.month }), 'המסמך הועלה'); close(); after?.(); }
       catch { el.querySelector('#ub').disabled = false; el.querySelector('#ub').textContent = 'העלאה'; }
@@ -570,16 +583,19 @@ ROUTES.settings = async () => {
   const card = (title, ok, okTxt, body) => `<div class="card"><div class="ttl-row"><h3>${title}</h3><span class="pill ${ok ? 'dark' : ''}">${ok ? okTxt : 'לא מחובר'}</span></div>${body}</div>`;
   app.innerHTML = shell(`
     ${card('Google Drive', i.drive.connected, 'מחובר', `<p class="s">מסמכים מהטלפון נכנסים ל: לקוחות ← שנה ← "שם לקוח - מספר הזמנה". מסמכים חודשיים לרואה החשבון נכנסים לתיקייה לפי חודש.</p>
-      ${i.drive.connected ? `<p class="s">מחובר לחשבון ${esc(i.drive.account || '')}</p>` : i.drive.configured ? '<div class="btns"><a class="btn" href="/api/drive/connect">חיבור הדרייב (בני מאשר)</a></div>' : '<p class="note">יופעל אחרי ההעלאה לאוויר: בני יאשר פעם אחת מחשבון הגוגל שלו.</p>'}`)}
+      ${i.drive.connected ? `<p class="s">מחובר לחשבון ${esc(i.drive.account || '')}</p><div class="btns"><button class="btn ol sm" id="dsync">העלאת מסמכים שמחכים</button></div>` : i.drive.configured ? '<div class="btns"><a class="btn" href="/api/drive/connect">חיבור הדרייב (בני מאשר)</a></div>' : '<p class="note">יופעל אחרי ההעלאה לאוויר: בני יאשר פעם אחת מחשבון הגוגל שלו.</p>'}`)}
     ${card('Priority', i.priority.configured, 'מחובר לקריאה', `<p class="s">קריאה בלבד: הצעות מחיר, הזמנות, תעודות משלוח, חשבוניות ולקוחות. המערכת לא כותבת לפריוריטי.</p>
       <p class="note">צריך מהמיישם: כתובת שרת ה־API, קוד החברה, ומשתמש API לקריאה בלבד עם רישיון REST.</p>`)}
     ${card('לידים מהאתר', i.leads.webhook || i.leads.wordpress, 'מחובר', `<p class="s">כל פנייה מהטופס באתר תיכנס לכאן עם שעה ומקור.</p><p class="note">יוגדר אחרי המעבר לשרת החדש.</p>`)}
-    ${card('התראות לטלפון', i.push.configured, 'פעיל', `<p class="s">התראה על ליד חדש, הזמנה חדשה ותשלום שנדרש.</p><div class="btns"><button class="btn ol sm" id="push">הפעלת התראות בטלפון הזה</button></div>`)}
+    ${card('התראות לטלפון', i.push.configured, 'פעיל', `<p class="s">התראה על ליד חדש, הזמנה חדשה ותשלום שנדרש.</p><div class="btns"><button class="btn ol sm" id="push">הפעלת התראות בטלפון הזה</button><button class="btn ol sm" id="ptest">שליחת התראת בדיקה</button></div>
+      <p class="note">באייפון: קודם "הוספה למסך הבית" מ-Safari, ונכנסים דרך האייקון. באנדרואיד אפשר ישר מ-Chrome.</p>`)}
     ${card('זיהוי פנים', false, '', `<p class="s">"סקור אותי": כניסה עם Face ID אחרי שמוסיפים את האפליקציה למסך הבית.</p><p class="note">יופעל אחרי ההעלאה לאוויר, כי הוא דורש כתובת קבועה מאובטחת.</p>`)}
     <div class="card"><h3>חלוקת תשלומים לברירת מחדל</h3><p class="s">${plan.map(p => `${esc(p.label)} ${esc(p.percent)}%`).join(' · ')}</p><div class="btns"><button class="btn ol sm" id="plan">שינוי</button></div></div>
     ${DEMO ? '<div class="btns"><button class="btn ol sm" id="reset">איפוס נתוני הדוגמה</button></div>' : ''}`, { title: 'חיבורים והגדרות' });
   $('#plan').onclick = () => planForm(plan, async p => { await run(() => PUT('/api/settings/payment-plan', { plan: p }), 'נשמר'); ROUTES.settings(); });
   $('#push').onclick = enablePush;
+  $('#ptest').onclick = async () => { if (DEMO) return toast('בתצוגה אין התראות'); const r = await run(() => POST('/api/push/test')); toast(r.sent ? `נשלחה התראה ל-${r.sent} מכשירים` : 'אין עדיין מכשיר עם התראות פעילות'); };
+  $('#dsync') && ($('#dsync').onclick = async () => { const r = await run(() => POST('/api/documents/sync')); toast(`הועלו ${r.uploaded} מסמכים${r.left ? `, נשארו ${r.left}` : ''}`); });
   $('#reset') && ($('#reset').onclick = () => { window.NovaDemo.reset(); toast('נתוני הדוגמה אופסו'); ROUTES.settings(); });
 };
 async function enablePush() {

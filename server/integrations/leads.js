@@ -48,12 +48,12 @@ export async function pullElementor(db) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error('WordPress: ' + (j.message || r.status)), { status: 502 });
   let added = 0;
-  const ins = db.prepare('INSERT OR IGNORE INTO leads(source,name,phone,email,message,page,external_id,created_at) VALUES(?,?,?,?,?,?,?,?)');
   for (const s of j.data || []) {
     const fields = Object.fromEntries((s.values || []).map(v => [v.key, v.value]));
     const l = normalizeLead(fields);
-    const res = ins.run('site', l.name, l.phone, l.email, l.message, s.referer || '', 'elementor-' + s.id, (s.created_at_gmt || s.created_at || new Date().toISOString()).replace('T', ' ').slice(0, 19));
-    added += res.changes;
+    const res = await db.run(`INSERT INTO leads(source,name,phone,email,message,page,external_id,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+      ON CONFLICT(external_id) DO NOTHING`, ['site', l.name, l.phone, l.email, l.message, s.referer || '', 'elementor-' + s.id, String(s.created_at || new Date().toISOString()).replace('T', ' ').slice(0, 19)]);
+    added += res.count;
   }
   return added;
 }

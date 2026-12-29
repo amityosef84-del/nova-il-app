@@ -10,6 +10,7 @@ if (!username || !name) { console.log('שימוש: npm run create-manager -- <us
 const rl = createInterface({ input: process.stdin, output: process.stdout });
 const pw = await rl.question('סיסמה (לפחות 8 תווים): ');
 rl.close();
-const db = openDb();
-db.prepare('INSERT INTO users(username,name,role,pass_hash) VALUES(?,?,?,?)').run(username.toLowerCase(), name, role, hashPassword(pw));
+const db = await openDb({ dataDir: process.env.DATABASE_URL ? undefined : (process.env.PGLITE_DIR || 'data/pglite') });
+await db.run('INSERT INTO users(username,name,role,pass_hash) VALUES($1,$2,$3,$4)', [username.toLowerCase(), name, role, hashPassword(pw)]);
+await db.close();
 console.log(`נפתח משתמש ${username} (${role})`);

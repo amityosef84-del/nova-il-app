@@ -16,9 +16,9 @@ export function driveConfig() {
   return { configured: !!(id && secret && root), id, secret, redirect: `${APP_URL || ''}/api/drive/callback`, root, acc };
 }
 
-export function driveStatus(db) {
+export async function driveStatus(db) {
   const c = driveConfig();
-  const tok = getSetting(db, 'drive_tokens');
+  const tok = await getSetting(db, 'drive_tokens');
   return { configured: c.configured, connected: !!tok?.refresh_token, account: tok?.email || null };
 }
 
@@ -35,13 +35,13 @@ export async function handleCallback(db, code) {
   if (!r.ok) throw new Error('Google: ' + (t.error_description || t.error));
   let email = null;
   try { email = JSON.parse(Buffer.from(t.id_token.split('.')[1], 'base64url')).email; } catch {}
-  setSetting(db, 'drive_tokens', { refresh_token: t.refresh_token, email, connected_at: new Date().toISOString() });
+  await setSetting(db, 'drive_tokens', { refresh_token: t.refresh_token, email, connected_at: new Date().toISOString() });
 }
 
 let cached = { token: null, exp: 0 };
 async function accessToken(db) {
   if (cached.token && Date.now() < cached.exp - 60e3) return cached.token;
-  const c = driveConfig(), tok = getSetting(db, 'drive_tokens');
+  const c = driveConfig(), tok = await getSetting(db, 'drive_tokens');
   if (!tok?.refresh_token) throw new Error('הדרייב עוד לא מחובר');
   const r = await fetch(TOKEN_URL, { method: 'POST', body: new URLSearchParams({ client_id: c.id, client_secret: c.secret, refresh_token: tok.refresh_token, grant_type: 'refresh_token' }) });
   const t = await r.json();

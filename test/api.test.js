@@ -4,12 +4,12 @@ import { openDb } from '../server/db.js';
 import { hashPassword } from '../server/auth.js';
 import { createApp } from '../server/index.js';
 
-process.env.UPLOAD_DIR = '/tmp/nova-test-uploads';
+process.env.ORDER_NO_START = '189';
 
 test('זרימה מלאה: כניסה, הצעה, הפיכה להזמנה, תשלום, משתמשים, יעדים', async () => {
-  const db = openDb(':memory:');
-  db.prepare('INSERT INTO users(username,name,role,pass_hash) VALUES(?,?,?,?)').run('amit', 'עמית', 'manager', hashPassword('secret-pass'));
-  const srv = createApp(db).listen(0);
+  const db = await openDb({ url: '', dataDir: '' });
+  await db.run('INSERT INTO users(username,name,role,pass_hash) VALUES($1,$2,$3,$4)', ['amit', 'עמית', 'manager', hashPassword('secret-pass')]);
+  const srv = (await createApp(db)).listen(0);
   const base = `http://localhost:${srv.address().port}`;
   let cookie = '';
   const call = async (method, path, body) => {
@@ -53,5 +53,5 @@ test('זרימה מלאה: כניסה, הצעה, הפיכה להזמנה, תשל
     assert.equal((await call('PUT', '/api/goals', { goals: f.goals })).status, 403);
     assert.equal((await call('GET', '/api/users')).status, 403);
     assert.equal((await call('GET', '/api/priority/orders')).status, 503); // פריוריטי כבוי עד שיש פרטים
-  } finally { srv.close(); }
+  } finally { srv.close(); await db.close(); }
 });

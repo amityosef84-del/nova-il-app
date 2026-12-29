@@ -1,5 +1,6 @@
 node_modules/
 .env
-data/*.db*
-data/uploads/
+data/
 dist/
+.netlify/
+*.tmp-bundle.mjs

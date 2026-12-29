@@ -1,80 +1,108 @@
-// מסד הנתונים: SQLite מובנה ב-Node (node:sqlite), קובץ אחד בתיקיית data.
-// כשנעבור לשרת אמיתי אפשר להחליף ל-Postgres בלי לשנות את המסכים.
-import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+// מסד הנתונים: Postgres של Supabase באוויר (DATABASE_URL), ו-PGlite (Postgres שרץ בתוך Node) במחשב ובבדיקות.
+// לכל המערכת יש ממשק אחד: query / one / run / tx.
 
-export function openDb(file = process.env.DB_FILE || 'data/nova.db') {
-  if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
-  const db = new DatabaseSync(file);
-  db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
-  db.exec(SCHEMA);
-  return db;
-}
+const NOW = `to_char(now() at time zone 'Asia/Jerusalem','YYYY-MM-DD HH24:MI:SS')`;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users(
-  id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
-  role TEXT NOT NULL CHECK(role IN ('manager','clerk','accountant')),
-  pass_hash TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')));
+  id serial PRIMARY KEY, username text UNIQUE NOT NULL, name text NOT NULL,
+  role text NOT NULL CHECK(role IN ('manager','clerk','accountant')),
+  pass_hash text NOT NULL, active boolean NOT NULL DEFAULT true,
+  created_at text NOT NULL DEFAULT ${NOW});
 
 CREATE TABLE IF NOT EXISTS sessions(
-  token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  expires_at TEXT NOT NULL);
+  token_hash text PRIMARY KEY, user_id int NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at text NOT NULL);
 
--- הצעות מחיר והזמנות באותה טבלה: kind = quote / order
 CREATE TABLE IF NOT EXISTS orders(
-  id INTEGER PRIMARY KEY, kind TEXT NOT NULL DEFAULT 'quote' CHECK(kind IN ('quote','order','lost')),
-  order_no INTEGER UNIQUE, customer TEXT NOT NULL, phone TEXT, address TEXT, product TEXT,
-  total REAL NOT NULL DEFAULT 0,          -- כולל מע"מ
-  stage TEXT NOT NULL DEFAULT 'quote',
-  notes TEXT, drive_folder_id TEXT, priority_ref TEXT,
-  created_by INTEGER REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  ordered_at TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+  id serial PRIMARY KEY, kind text NOT NULL DEFAULT 'quote' CHECK(kind IN ('quote','order','lost')),
+  order_no int UNIQUE, customer text NOT NULL, phone text, address text, product text,
+  total double precision NOT NULL DEFAULT 0,
+  stage text NOT NULL DEFAULT 'quote', notes text, drive_folder_id text, priority_ref text,
+  created_by int REFERENCES users(id), created_at text NOT NULL DEFAULT ${NOW},
+  ordered_at text, updated_at text NOT NULL DEFAULT ${NOW});
 
 CREATE TABLE IF NOT EXISTS payments(
-  id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-  seq INTEGER NOT NULL, label TEXT NOT NULL, percent REAL, amount REAL NOT NULL,
-  trigger_stage TEXT,                      -- באיזה שלב התשלום נדרש
-  paid_at TEXT, method TEXT, receipt_no TEXT);
+  id serial PRIMARY KEY, order_id int NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  seq int NOT NULL, label text NOT NULL, percent double precision, amount double precision NOT NULL,
+  trigger_stage text, paid_at text, method text, receipt_no text);
 
 CREATE TABLE IF NOT EXISTS documents(
-  id INTEGER PRIMARY KEY, order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
-  month TEXT,                              -- YYYY-MM למסמכים חודשיים לרואה החשבון
-  doc_type TEXT NOT NULL, filename TEXT NOT NULL, mime TEXT, size INTEGER,
-  local_path TEXT, drive_file_id TEXT, drive_status TEXT NOT NULL DEFAULT 'pending',
-  uploaded_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL DEFAULT (datetime('now')));
+  id serial PRIMARY KEY, order_id int REFERENCES orders(id) ON DELETE SET NULL,
+  month text, doc_type text NOT NULL, filename text NOT NULL, mime text, size int,
+  content bytea,                         -- נשמר רק עד שהקובץ עולה לדרייב
+  drive_file_id text, drive_status text NOT NULL DEFAULT 'pending',
+  uploaded_by int REFERENCES users(id), created_at text NOT NULL DEFAULT ${NOW});
 
 CREATE TABLE IF NOT EXISTS leads(
-  id INTEGER PRIMARY KEY, source TEXT NOT NULL DEFAULT 'site', name TEXT, phone TEXT, email TEXT,
-  message TEXT, page TEXT, status TEXT NOT NULL DEFAULT 'new', external_id TEXT UNIQUE,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')));
+  id serial PRIMARY KEY, source text NOT NULL DEFAULT 'site', name text, phone text, email text,
+  message text, page text, status text NOT NULL DEFAULT 'new', external_id text UNIQUE,
+  created_at text NOT NULL DEFAULT ${NOW});
 
--- נתוני הכספים שמגיעים מקובץ האקסל "הוצאות הכנסות" או מוזנים כאן
 CREATE TABLE IF NOT EXISTS fin_income(
-  id INTEGER PRIMARY KEY, month TEXT NOT NULL, client TEXT, pre_vat REAL, vat REAL, total REAL,
-  payment_no TEXT, source TEXT NOT NULL DEFAULT 'app');
+  id serial PRIMARY KEY, month text NOT NULL, client text, pre_vat double precision, vat double precision,
+  total double precision, payment_no text, source text NOT NULL DEFAULT 'app');
 CREATE TABLE IF NOT EXISTS fin_expense(
-  id INTEGER PRIMARY KEY, month TEXT NOT NULL, supplier TEXT, doc_type TEXT, doc_no TEXT, doc_date TEXT,
-  pre_vat REAL, vat REAL, total REAL, due TEXT, method TEXT, receipt_no TEXT, notes TEXT,
-  petty_cash REAL, category TEXT, source TEXT NOT NULL DEFAULT 'app');
+  id serial PRIMARY KEY, month text NOT NULL, supplier text, doc_type text, doc_no text, doc_date text,
+  pre_vat double precision, vat double precision, total double precision, due text, method text,
+  receipt_no text, notes text, petty_cash double precision, category text, source text NOT NULL DEFAULT 'app');
 
-CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY, user_id INTEGER, data TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, user_id INTEGER, action TEXT, detail TEXT,
-  at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS settings(key text PRIMARY KEY, value text NOT NULL);
+CREATE TABLE IF NOT EXISTS push_subs(endpoint text PRIMARY KEY, user_id int, data text NOT NULL);
+CREATE TABLE IF NOT EXISTS audit(id serial PRIMARY KEY, user_id int, action text, detail text,
+  at text NOT NULL DEFAULT ${NOW});
 `;
 
-export function getSetting(db, key, fallback = null) {
-  const r = db.prepare('SELECT value FROM settings WHERE key=?').get(key);
+export { NOW };
+
+// Postgres אמיתי (Supabase). מומלץ ה-Transaction pooler (פורט 6543) כי Netlify מריץ פונקציות קצרות.
+async function pgAdapter(url) {
+  const { default: postgres } = await import('postgres');
+  const sql = postgres(url, { prepare: false, max: 1, idle_timeout: 20, connect_timeout: 10, ssl: url.includes('localhost') ? false : 'require' });
+  const make = conn => ({
+    async query(text, params = []) { return [...await conn.unsafe(text, params)]; },
+    async run(text, params = []) { const r = await conn.unsafe(text, params); return { rows: [...r], count: r.count }; },
+    async exec(text) { await conn.unsafe(text); }
+  });
+  const base = make(sql);
+  return { ...base, one: async (t, p) => (await base.query(t, p))[0] || null, tx: fn => sql.begin(t => fn(withOne(make(t)))), close: () => sql.end() };
+}
+
+// PGlite: Postgres בתוך Node, לפיתוח ולבדיקות. בלי dataDir = בזיכרון.
+async function liteAdapter(dataDir) {
+  const mod = '@electric-sql/pglite'; // שם במשתנה כדי שלא ייארז לתוך הפונקציה של Netlify
+  const { PGlite } = await import(mod);
+  const pg = dataDir ? new PGlite(dataDir) : new PGlite();
+  const make = conn => ({
+    async query(text, params = []) { return (await conn.query(text, params)).rows; },
+    async run(text, params = []) { const r = await conn.query(text, params); return { rows: r.rows, count: r.affectedRows ?? 0 }; },
+    async exec(text) { await conn.exec(text); }
+  });
+  const base = make(pg);
+  return { ...base, one: async (t, p) => (await base.query(t, p))[0] || null, tx: fn => pg.transaction(t => fn(withOne(make(t)))), close: () => pg.close() };
+}
+
+const withOne = a => ({ ...a, one: async (t, p) => (await a.query(t, p))[0] || null });
+
+let shared = null;
+// פותח חיבור אחד לכל מופע של השרת/הפונקציה ומוודא שהטבלאות קיימות
+export async function openDb({ url = process.env.DATABASE_URL, dataDir = process.env.PGLITE_DIR } = {}) {
+  const db = url ? await pgAdapter(url) : await liteAdapter(dataDir);
+  await db.exec(SCHEMA);
+  return db;
+}
+export async function getDb() {
+  if (!shared) shared = openDb().catch(e => { shared = null; throw e; });
+  return shared;
+}
+
+export async function getSetting(db, key, fallback = null) {
+  const r = await db.one('SELECT value FROM settings WHERE key=$1', [key]);
   return r ? JSON.parse(r.value) : fallback;
 }
-export function setSetting(db, key, value) {
-  db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
-    .run(key, JSON.stringify(value));
+export async function setSetting(db, key, value) {
+  await db.run('INSERT INTO settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value', [key, JSON.stringify(value)]);
 }
-export function audit(db, userId, action, detail = '') {
-  db.prepare('INSERT INTO audit(user_id,action,detail) VALUES(?,?,?)').run(userId ?? null, action, String(detail).slice(0, 500));
+export async function audit(db, userId, action, detail = '') {
+  await db.run('INSERT INTO audit(user_id,action,detail) VALUES($1,$2,$3)', [userId ?? null, action, String(detail).slice(0, 500)]);
 }

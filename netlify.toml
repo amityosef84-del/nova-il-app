@@ -1,0 +1,29 @@
+# Netlify: האתר מתוך public, וה-API כפונקציה (netlify/functions/api.mjs)
+[build]
+  publish = "public"
+  functions = "netlify/functions"
+  command = "npm test"
+
+[functions]
+  node_bundler = "esbuild"
+  # נטענות כמו שהן מ-node_modules (web-push כתובה ב-CommonJS)
+  external_node_modules = ["web-push", "postgres"]
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# אפליקציה של עמוד אחד: כל כתובת שאינה קובץ חוזרת ל-index.html
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "same-origin"

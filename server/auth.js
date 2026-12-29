@@ -19,21 +19,21 @@ export function verifyPassword(pw, stored) {
 
 const sha = t => createHash('sha256').update(t).digest('hex');
 
-export function createSession(db, userId) {
+export async function createSession(db, userId) {
   const token = randomBytes(32).toString('base64url');
   const expires = new Date(Date.now() + SESSION_DAYS * 864e5).toISOString();
-  db.prepare('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)').run(sha(token), userId, expires);
+  await db.run('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,$3)', [sha(token), userId, expires]);
   return { token, expires };
 }
 
-export function destroySession(db, token) {
-  if (token) db.prepare('DELETE FROM sessions WHERE token_hash=?').run(sha(token));
+export async function destroySession(db, token) {
+  if (token) await db.run('DELETE FROM sessions WHERE token_hash=$1', [sha(token)]);
 }
 
-export function userFromToken(db, token) {
+export async function userFromToken(db, token) {
   if (!token) return null;
-  const row = db.prepare(`SELECT u.id,u.username,u.name,u.role,u.active,s.expires_at FROM sessions s
-    JOIN users u ON u.id=s.user_id WHERE s.token_hash=?`).get(sha(token));
+  const row = await db.one(`SELECT u.id,u.username,u.name,u.role,u.active,s.expires_at FROM sessions s
+    JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1`, [sha(token)]);
   if (!row || !row.active || row.expires_at < new Date().toISOString()) return null;
   return { id: row.id, username: row.username, name: row.name, role: row.role };
 }
@@ -43,8 +43,8 @@ export function sessionCookie(token, expires, secure) {
 }
 export const clearCookie = 'nova_s=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0';
 
-export function readCookie(req, name = 'nova_s') {
-  const m = (req.headers.cookie || '').match(new RegExp('(?:^|;\\s*)' + name + '=([^;]+)'));
+export function readCookie(headers, name = 'nova_s') {
+  const m = (headers.cookie || '').match(new RegExp('(?:^|;\\s*)' + name + '=([^;]+)'));
   return m ? m[1] : null;
 }
 

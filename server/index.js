@@ -1,10 +1,11 @@
-// שרת האפליקציה: מגיש את הקבצים מ-public ואת ה-API
+// שרת מקומי לפיתוח: מגיש את public ואת ה-API. באוויר אותו API רץ כפונקציה של Netlify.
 import { createServer } from 'node:http';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db.js';
 import { makeApi } from './api.js';
+import { parseBody } from './body.js';
 
 // טעינת .env פשוטה (בלי ספריות)
 if (existsSync('.env')) for (const line of readFileSync('.env', 'utf8').split('\n')) {
@@ -13,47 +14,31 @@ if (existsSync('.env')) for (const line of readFileSync('.env', 'utf8').split('\
 }
 
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.ico': 'image/x-icon' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 
-export function createApp(db = openDb()) {
+export async function createApp(db) {
+  db ??= await openDb({ dataDir: process.env.PGLITE_DIR || 'data/pglite' });
   const api = makeApi(db);
   return createServer(async (req, res) => {
     const url = new URL(req.url, 'http://local');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'same-origin');
-    try {
-      if (url.pathname.startsWith('/api/')) {
-        const body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readBody(req) : null;
-        const out = await api(req, res, url, body);
-        if (!res.headersSent) send(res, 200, out);
-        return;
-      }
-      serveStatic(url.pathname, res);
-    } catch (e) {
-      if (!e.status) console.error(e);
-      if (!res.headersSent) send(res, e.status || 500, { error: e.status ? e.message : 'שגיאה בשרת' });
+    if (url.pathname.startsWith('/api/')) {
+      let body = null;
+      try { body = ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readBody(req) : null; }
+      catch (e) { res.writeHead(e.status || 400, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify({ error: e.message })); }
+      const out = await api({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), headers: req.headers, body, ip: req.socket.remoteAddress || '' });
+      res.writeHead(out.status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...out.headers });
+      return res.end(out.json === undefined ? '' : JSON.stringify(out.json));
     }
+    serveStatic(url.pathname, res);
   });
 }
 
-function send(res, status, data) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify(data ?? null));
-}
-
-function readBody(req, limit = 30e6) {
+function readBody(req, limit = 6e6) {
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
     req.on('data', c => { size += c.length; if (size > limit) { reject(Object.assign(new Error('הבקשה גדולה מדי'), { status: 413 })); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => {
-      const raw = Buffer.concat(chunks).toString('utf8');
-      const type = req.headers['content-type'] || '';
-      try {
-        if (!raw) return resolve({});
-        if (type.includes('application/x-www-form-urlencoded')) return resolve(Object.fromEntries(new URLSearchParams(raw)));
-        resolve(JSON.parse(raw));
-      } catch { reject(Object.assign(new Error('גוף בקשה לא תקין'), { status: 400 })); }
-    });
+    req.on('end', () => { try { resolve(parseBody(Buffer.concat(chunks).toString('utf8'), req.headers['content-type'] || '')); } catch (e) { reject(e); } });
     req.on('error', reject);
   });
 }
@@ -62,7 +47,7 @@ function serveStatic(pathname, res) {
   let p = normalize(decodeURIComponent(pathname)).replace(/^([/\\])+/, '');
   if (p.includes('..')) p = '';
   let file = join(PUBLIC, p);
-  if (!p || !existsSync(file) || statSync(file).isDirectory()) file = join(PUBLIC, 'index.html'); // אפליקציית עמוד אחד
+  if (!p || !existsSync(file) || statSync(file).isDirectory()) file = join(PUBLIC, 'index.html');
   const ext = extname(file);
   res.writeHead(200, { 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' || file.endsWith('sw.js') ? 'no-cache' : 'public, max-age=3600' });
   res.end(readFileSync(file));
@@ -70,5 +55,5 @@ function serveStatic(pathname, res) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const port = +process.env.PORT || 3000;
-  createApp().listen(port, () => console.log(`נובה – מערכת ניהול רצה על http://localhost:${port}`));
+  (await createApp()).listen(port, () => console.log(`נובה – מערכת ניהול רצה על http://localhost:${port}`));
 }
