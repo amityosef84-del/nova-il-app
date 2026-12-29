@@ -7,8 +7,9 @@ const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
-// הרשאת drive מלאה נדרשת כדי לראות את התיקיות הקיימות של בני (drive.file רואה רק קבצים שהאפליקציה יצרה)
-const SCOPE = 'https://www.googleapis.com/auth/drive';
+// חיבור אחד לחשבון Google: דרייב מלא (כדי לראות את תיקיות הלקוחות הקיימות; drive.file רואה רק קבצים שהאפליקציה יצרה)
+// וקריאה בלבד של המייל, כדי למשוך לידים מהטופס באתר שמגיעים למייל.
+const SCOPE = 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/gmail.readonly';
 const FOLDER = 'application/vnd.google-apps.folder';
 
 export function driveConfig() {
@@ -48,6 +49,13 @@ async function accessToken(db) {
   if (!r.ok) throw new Error('Google: ' + (t.error_description || t.error));
   cached = { token: t.access_token, exp: Date.now() + t.expires_in * 1000 };
   return cached.token;
+}
+
+export async function googleFetch(db, url, opts = {}) {
+  const r = await fetch(url, { ...opts, headers: { Authorization: `Bearer ${await accessToken(db)}`, ...(opts.headers || {}) } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error('Google: ' + (j.error?.message || r.status));
+  return j;
 }
 
 async function api(db, path, opts = {}) {
@@ -99,9 +107,28 @@ export async function uploadFile(db, parentId, name, mime, buffer) {
   return api(db, `${UPLOAD}?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
 }
 
-export async function listFolder(db, folderId) {
-  const query = `'${q(folderId)}' in parents and trashed=false`;
-  return (await api(db, `/files?q=${encodeURIComponent(query)}&fields=files(id,name,mimeType,webViewLink,modifiedTime)&orderBy=modifiedTime desc&pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true`)).files || [];
+export async function listFolder(db, folderId, { foldersOnly = false } = {}) {
+  const query = `'${q(folderId)}' in parents and trashed=false${foldersOnly ? ` and mimeType='${FOLDER}'` : ''}`;
+  const out = [];
+  let token = '';
+  do {
+    const j = await api(db, `/files?q=${encodeURIComponent(query)}&fields=nextPageToken,files(id,name,mimeType,webViewLink,modifiedTime)&orderBy=modifiedTime desc&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true${token ? '&pageToken=' + encodeURIComponent(token) : ''}`);
+    out.push(...(j.files || []));
+    token = j.nextPageToken || '';
+  } while (token && out.length < 2000);
+  return out;
+}
+
+// תיקיות לקוחות קיימות בדרייב, בשם "שם לקוח - מספר הזמנה", מתוך תיקיות השנים
+export async function existingCustomerFolders(db) {
+  const c = driveConfig();
+  const years = (await listFolder(db, c.root, { foldersOnly: true })).filter(f => /^20\d\d$/.test(f.name.trim()));
+  const found = [];
+  for (const y of years) for (const f of await listFolder(db, y.id, { foldersOnly: true })) {
+    const m = f.name.trim().match(/^(.+?)\s*-\s*(\d{1,6})$/);
+    if (m) found.push({ customer: m[1].trim(), order_no: +m[2], folder_id: f.id, year: y.name.trim(), created: f.modifiedTime });
+  }
+  return found;
 }
 
 export const folderLink = id => `https://drive.google.com/drive/folders/${id}`;

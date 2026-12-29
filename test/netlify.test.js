@@ -26,3 +26,13 @@ test('פונקציית Netlify: הקמה ראשונה, כניסה וליד מ-We
   assert.equal(leads.length, 1);
   assert.equal(leads[0].phone, '050-1234567');
 });
+
+import { parseLeadMail, mailText } from '../server/integrations/gmail-leads.js';
+test('ליד ממייל של טופס האתר', () => {
+  const body = Buffer.from('שם: רונית כהן\nטלפון: 052-7654321\nאימייל: ronit@example.com\nהודעה: מעקה למרפסת').toString('base64url');
+  const l = parseLeadMail(mailText({ mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/plain', body: { data: body } }] }));
+  assert.equal(l.name, 'רונית כהן');
+  assert.equal(l.phone, '052-7654321');
+  assert.equal(l.email, 'ronit@example.com');
+  assert.equal(l.message, 'מעקה למרפסת');
+});

@@ -7,6 +7,7 @@ import { hashPassword, verifyPassword, createSession, destroySession, userFromTo
 import * as drive from './integrations/drive.js';
 import * as priority from './integrations/priority.js';
 import * as leads from './integrations/leads.js';
+import { pullGmailLeads, leadsQuery } from './integrations/gmail-leads.js';
 import { notify } from './push.js';
 
 const S = globalThis.NovaShared;
@@ -76,7 +77,7 @@ export function makeApi(db) {
 
   const integrations = async () => ({
     drive: await drive.driveStatus(db), priority: priority.priorityStatus(),
-    leads: { webhook: leads.leadsConfig().webhook, wordpress: leads.leadsConfig().wp },
+    leads: { webhook: leads.leadsConfig().webhook, wordpress: leads.leadsConfig().wp, gmail: (await drive.driveStatus(db)).connected, query: leadsQuery() },
     push: { configured: !!process.env.VAPID_PUBLIC_KEY }
   });
   on('GET', '/api/integrations', () => integrations());
@@ -233,12 +234,14 @@ export function makeApi(db) {
   });
   on('POST', '/api/documents/:id/retry', async ({ params }) => { await pushToDrive(+params.id); return { ok: true }; });
   // אחרי שבני מחבר את הדרייב: מעלה את כל מה שחיכה
-  on('POST', '/api/documents/sync', async () => {
+  async function syncDocs() {
+    if (!(await drive.driveStatus(db)).connected) return { uploaded: 0, left: Number((await db.one("SELECT COUNT(*) n FROM documents WHERE drive_status<>'uploaded'")).n) };
     const pend = await db.query("SELECT id FROM documents WHERE drive_status<>'uploaded' ORDER BY id LIMIT 10");
     let ok = 0;
     for (const d of pend) { try { await pushToDrive(d.id); ok++; } catch (e) { console.error(e.message); } }
-    return { uploaded: ok, left: Math.max(0, Number((await db.one("SELECT COUNT(*) n FROM documents WHERE drive_status<>'uploaded'")).n)) };
-  });
+    return { uploaded: ok, left: Number((await db.one("SELECT COUNT(*) n FROM documents WHERE drive_status<>'uploaded'")).n) };
+  }
+  on('POST', '/api/documents/sync', () => syncDocs());
 
   async function pushToDrive(docId) {
     if (!(await drive.driveStatus(db)).connected) return; // נשאר "ממתין" עד שבני יחבר את הדרייב
@@ -276,7 +279,10 @@ export function makeApi(db) {
     await notify(db, { title: 'ליד חדש מהאתר', body: [l.name, l.phone].filter(Boolean).join(' · ') || 'פנייה חדשה', url: '/#leads' });
     return { ok: true };
   }, { public: true });
-  on('POST', '/api/leads/sync', async () => ({ added: await leads.pullElementor(db) }));
+  on('POST', '/api/leads/sync', async () => {
+    if ((await drive.driveStatus(db)).connected) return { added: await pullGmailLeads(db) };
+    return { added: await leads.pullElementor(db) };
+  });
 
   // ---------- כספים ויעדים ----------
   on('GET', '/api/finance', async ({ query }) => {
@@ -363,6 +369,22 @@ export function makeApi(db) {
     return { folder, link: drive.folderLink(folder), files: await drive.listFolder(db, folder) };
   });
 
+  // ייבוא תיקיות הלקוחות שכבר קיימות בדרייב ("שם - מספר הזמנה") כהזמנות, כדי שאפשר יהיה להעלות אליהן מסמכים
+  on('POST', '/api/drive/import-customers', async ({ user }) => {
+    need(can.manageUsers(user));
+    if (!(await drive.driveStatus(db)).connected) throw httpError(503, 'קודם צריך לחבר את חשבון Google');
+    let added = 0, linked = 0;
+    for (const f of await drive.existingCustomerFolders(db)) {
+      const ex = await db.one('SELECT id, drive_folder_id FROM orders WHERE order_no=$1', [f.order_no]);
+      if (ex) { if (!ex.drive_folder_id) { await db.run('UPDATE orders SET drive_folder_id=$1 WHERE id=$2', [f.folder_id, ex.id]); linked++; } continue; }
+      await db.run(`INSERT INTO orders(kind,order_no,customer,stage,total,drive_folder_id,notes,created_by,ordered_at) VALUES('order',$1,$2,'order',0,$3,$4,$5,$6)`,
+        [f.order_no, f.customer, f.folder_id, 'יובא מהדרייב. צריך להשלים סכום ושלב.', user.id, `${f.year}-01-01T00:00:00Z`]);
+      added++;
+    }
+    await audit(db, user.id, 'drive.import', `${added}/${linked}`);
+    return { added, linked };
+  });
+
   // ---------- פריוריטי (קריאה בלבד) ----------
   on('GET', '/api/priority/:entity', ({ params, query }) => priority.readEntity(params.entity, { top: query.top }));
 
@@ -376,7 +398,9 @@ export function makeApi(db) {
   on('POST', '/api/push/test', async ({ user }) => ({ sent: await notify(db, { title: 'בדיקת התראה', body: `שלום ${user.name}, ההתראות עובדות`, url: '/' }) }));
 
   // ---------- הרצת בקשה ----------
-  return async function handle({ method, path, query = {}, headers = {}, body = null, ip = '' }) {
+  handle.syncDocs = syncDocs;
+  return handle;
+  async function handle({ method, path, query = {}, headers = {}, body = null, ip = '' }) {
     const out = { status: 200, headers: {} };
     try {
       const route = routes.find(r => r.method === method && r.re.test(path));

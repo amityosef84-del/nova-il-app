@@ -263,9 +263,9 @@ ROUTES.leads = async () => {
   const now = new Date(), d0 = now.toLocaleDateString('en-CA');
   const ago = n => { const d = new Date(); d.setDate(d.getDate() - n); return d.toLocaleDateString('en-CA'); };
   const cnt = from => rows.filter(l => l.created_at.slice(0, 10) >= from).length;
-  const connected = integ.leads.webhook || integ.leads.wordpress;
+  const connected = integ.leads.webhook || integ.leads.wordpress || integ.leads.gmail;
   app.innerHTML = shell(`<div class="hero"><div class="stat"><div class="n">${cnt(d0)}</div><div class="t">היום</div></div><div class="stat"><div class="n">${cnt(ago(6))}</div><div class="t">7 ימים</div></div><div class="stat"><div class="n">${cnt(ago(29))}</div><div class="t">30 יום</div></div></div>
-    ${connected ? '' : '<p class="sample">החיבור לטופס באתר יוגדר אחרי המעבר לשרת החדש. עד אז אפשר להוסיף ליד ידנית.</p>'}
+    ${connected ? (integ.leads.gmail ? '<p class="note">לידים מהטופס באתר נמשכים מהמייל כל 15 דקות.</p>' : '') : '<p class="sample">כשחשבון Google יחובר, כל פנייה מהטופס באתר שמגיעה למייל תיכנס לכאן לבד. עד אז אפשר להוסיף ליד ידנית.</p>'}
     <div class="list">${rows.map(l => `<div class="row"><div class="main"><div class="t">${esc(l.name || 'ללא שם')} ${l.phone ? `· <a href="tel:${esc(l.phone)}">${esc(l.phone)}</a>` : ''}</div><div class="s">${esc(l.message || '')}</div><div class="s">${esc(l.created_at.slice(0, 16))} · ${l.source === 'site' ? 'מהאתר' : 'ידני'}</div></div>
       <div class="end"><select data-lead="${l.id}" aria-label="סטטוס">${Object.entries(LEAD_ST).map(([k, v]) => `<option value="${k}" ${k === l.status ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>`).join('') || '<p class="empty">עוד אין לידים</p>'}</div>
     <div class="btns">${connected ? '<button class="btn ol" id="sync">משיכת לידים מהאתר</button>' : ''}</div>
@@ -300,7 +300,7 @@ ROUTES.payments = async () => {
 };
 
 // ---------- מסמכים ----------
-const DOC_TYPES = ['קבלה', 'חשבונית מס', 'חשבונית מס/קבלה', 'דרישת תשלום', 'תעודת משלוח', "צ'ק", 'מידות', 'שרטוט', 'תמונת התקנה', 'אחר'];
+const DOC_TYPES = ['קבלה', 'חשבונית מס', 'חשבונית מס/קבלה', 'דרישת תשלום', 'תעודת משלוח', "צ'ק", 'מידות', 'שרטוט', 'תמונת התקנה', 'תמונת סיום פרויקט', 'אחר'];
 function docRow(d) {
   const st = d.drive_status === 'uploaded' ? '<span class="pill">בדרייב</span>' : d.drive_status === 'error' ? '<span class="pill bad">שגיאה</span>' : '<span class="pill warn">ממתין לדרייב</span>';
   return `<div class="row"><div class="main"><div class="t">${esc(d.filename)}</div><div class="s">${d.customer ? esc(d.customer) + ' · ' : d.month ? 'חודשי לרו"ח ' + esc(d.month) + ' · ' : ''}${esc(String(d.created_at).slice(0, 16))}</div></div><div class="end">${st}</div></div>`;
@@ -582,11 +582,11 @@ ROUTES.settings = async () => {
   const [i, plan] = await Promise.all([GET('/api/integrations'), GET('/api/settings/payment-plan')]);
   const card = (title, ok, okTxt, body) => `<div class="card"><div class="ttl-row"><h3>${title}</h3><span class="pill ${ok ? 'dark' : ''}">${ok ? okTxt : 'לא מחובר'}</span></div>${body}</div>`;
   app.innerHTML = shell(`
-    ${card('Google Drive', i.drive.connected, 'מחובר', `<p class="s">מסמכים מהטלפון נכנסים ל: לקוחות ← שנה ← "שם לקוח - מספר הזמנה". מסמכים חודשיים לרואה החשבון נכנסים לתיקייה לפי חודש.</p>
-      ${i.drive.connected ? `<p class="s">מחובר לחשבון ${esc(i.drive.account || '')}</p><div class="btns"><button class="btn ol sm" id="dsync">העלאת מסמכים שמחכים</button></div>` : i.drive.configured ? '<div class="btns"><a class="btn" href="/api/drive/connect">חיבור הדרייב (בני מאשר)</a></div>' : '<p class="note">יופעל אחרי ההעלאה לאוויר: בני יאשר פעם אחת מחשבון הגוגל שלו.</p>'}`)}
+    ${card('Google: דרייב ומייל', i.drive.connected, 'מחובר', `<p class="s">מסמכים מהטלפון נכנסים ל: לקוחות ← שנה ← "שם לקוח - מספר הזמנה". מסמכים חודשיים לרואה החשבון נכנסים לתיקייה לפי חודש. לידים מהטופס באתר נקראים מהמייל (קריאה בלבד).</p>
+      ${i.drive.connected ? `<p class="s">מחובר לחשבון ${esc(i.drive.account || '')}</p><div class="btns"><button class="btn ol sm" id="dsync">העלאת מסמכים שמחכים</button><button class="btn ol sm" id="dimp">ייבוא לקוחות מהדרייב</button></div>` : i.drive.configured ? '<div class="btns"><a class="btn" href="/api/drive/connect">חיבור חשבון Google</a></div>' : '<p class="note">צריך להגדיר פעם אחת חיבור ב-Google Cloud (בחינם), ואז מתחברים מכאן.</p>'}`)}
     ${card('Priority', i.priority.configured, 'מחובר לקריאה', `<p class="s">קריאה בלבד: הצעות מחיר, הזמנות, תעודות משלוח, חשבוניות ולקוחות. המערכת לא כותבת לפריוריטי.</p>
       <p class="note">צריך מהמיישם: כתובת שרת ה־API, קוד החברה, ומשתמש API לקריאה בלבד עם רישיון REST.</p>`)}
-    ${card('לידים מהאתר', i.leads.webhook || i.leads.wordpress, 'מחובר', `<p class="s">כל פנייה מהטופס באתר תיכנס לכאן עם שעה ומקור.</p><p class="note">יוגדר אחרי המעבר לשרת החדש.</p>`)}
+    ${card('לידים מהאתר', i.leads.webhook || i.leads.wordpress || i.leads.gmail, 'מחובר', `<p class="s">כל פנייה מהטופס באתר שמגיעה למייל נכנסת לכאן כל 15 דקות, עם שעה, שם וטלפון.</p><p class="note">${i.leads.gmail ? 'מחפש במייל: ' + esc(i.leads.query) : 'יעבוד אחרי חיבור חשבון Google.'}</p>`)}
     ${card('התראות לטלפון', i.push.configured, 'פעיל', `<p class="s">התראה על ליד חדש, הזמנה חדשה ותשלום שנדרש.</p><div class="btns"><button class="btn ol sm" id="push">הפעלת התראות בטלפון הזה</button><button class="btn ol sm" id="ptest">שליחת התראת בדיקה</button></div>
       <p class="note">באייפון: קודם "הוספה למסך הבית" מ-Safari, ונכנסים דרך האייקון. באנדרואיד אפשר ישר מ-Chrome.</p>`)}
     ${card('זיהוי פנים', false, '', `<p class="s">"סקור אותי": כניסה עם Face ID אחרי שמוסיפים את האפליקציה למסך הבית.</p><p class="note">יופעל אחרי ההעלאה לאוויר, כי הוא דורש כתובת קבועה מאובטחת.</p>`)}
@@ -595,6 +595,7 @@ ROUTES.settings = async () => {
   $('#plan').onclick = () => planForm(plan, async p => { await run(() => PUT('/api/settings/payment-plan', { plan: p }), 'נשמר'); ROUTES.settings(); });
   $('#push').onclick = enablePush;
   $('#ptest').onclick = async () => { if (DEMO) return toast('בתצוגה אין התראות'); const r = await run(() => POST('/api/push/test')); toast(r.sent ? `נשלחה התראה ל-${r.sent} מכשירים` : 'אין עדיין מכשיר עם התראות פעילות'); };
+  $('#dimp') && ($('#dimp').onclick = async () => { const r = await run(() => POST('/api/drive/import-customers')); toast(`נוספו ${r.added} הזמנות מהדרייב${r.linked ? `, ${r.linked} חוברו לתיקייה` : ''}`); });
   $('#dsync') && ($('#dsync').onclick = async () => { const r = await run(() => POST('/api/documents/sync')); toast(`הועלו ${r.uploaded} מסמכים${r.left ? `, נשארו ${r.left}` : ''}`); });
   $('#reset') && ($('#reset').onclick = () => { window.NovaDemo.reset(); toast('נתוני הדוגמה אופסו'); ROUTES.settings(); });
 };

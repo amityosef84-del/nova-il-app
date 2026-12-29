@@ -92,7 +92,7 @@
     paymentsOpen: st.payments.filter(p => !p.paid_at && st.orders.find(o => o.id === p.order_id)?.kind === 'order').length,
     docsPending: st.documents.filter(d => d.drive_status !== 'uploaded').length
   });
-  const integ = { drive: { configured: false, connected: false }, priority: { configured: false }, leads: { webhook: false, wordpress: false }, push: { configured: false } };
+  const integ = { drive: { configured: false, connected: false }, priority: { configured: false }, leads: { webhook: false, wordpress: false, gmail: false }, push: { configured: false } };
 
   const R = [];
   const on = (m, p, f) => R.push([m, new RegExp('^' + p.replace(/:(\w+)/g, '([^/]+)') + '$'), f]);
