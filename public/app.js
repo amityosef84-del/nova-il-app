@@ -78,12 +78,13 @@ async function render() {
 function shell(body, { back = true, title = '' } = {}) {
   return `${DEMO ? '<div class="demo">תצוגה עם נתוני דוגמה. שום דבר כאן לא נשמר בשרת.</div>' : ''}
   <header class="hd"><div data-home aria-label="למסך הבית" role="link" tabindex="0">${LOGO}</div>
-  <div class="who"><div><b>${esc(me?.name)}</b>${esc(S.ROLES[me?.role] || '')}</div><button class="ico-btn" data-logout aria-label="יציאה">${ic('out')}</button></div></header>
+  <div class="who"><div data-me role="button" tabindex="0" style="cursor:pointer"><b>${esc(me?.name)}</b>${esc(S.ROLES[me?.role] || '')}</div><button class="ico-btn" data-logout aria-label="יציאה">${ic('out')}</button></div></header>
   ${back ? '<button class="back" data-back>חזרה</button>' : ''}${title ? `<h1>${title}</h1>` : ''}${body}`;
 }
 app.addEventListener('click', async e => {
   if (e.target.closest('[data-home]')) return go('home');
   if (e.target.closest('[data-back]')) return history.length > 1 ? history.back() : go('home');
+  if (e.target.closest('[data-me]')) return accountSheet();
   if (e.target.closest('[data-logout]')) { await POST('/api/logout').catch(() => {}); me = null; return go('login'); }
   const t = e.target.closest('[data-go]'); if (t) go(t.dataset.go);
 });
@@ -95,18 +96,54 @@ ROUTES.login = async () => {
     <h1 class="center">מערכת <b>ניהול</b></h1>
     <form id="lf"><label for="lu">שם משתמש</label><input id="lu" name="username" autocomplete="username" autocapitalize="none" required>
     <label for="lp">סיסמה</label><input id="lp" name="password" type="password" autocomplete="current-password" required>
+    <label class="check" for="lr"><input id="lr" name="remember" type="checkbox" checked> זכור אותי במכשיר הזה</label>
     <div class="btns"><button class="btn wide">כניסה</button></div></form>
-    <button class="btn ol wide face" id="faceid" style="margin-top:12px">${ic('face')} סקור אותי</button>
-    <p class="note center" id="fnote">כניסה בזיהוי פנים תעבוד אחרי שהאפליקציה תעלה לאוויר ותתווסף למסך הבית.</p>
+    ${passkeySupported() ? `<button class="btn ol wide face" id="faceid" style="margin-top:12px">${ic('face')} סקור אותי</button>
+    <p class="note center">כניסה בזיהוי פנים, אחרי שהפעלת אותה פעם אחת במכשיר הזה.</p>` : ''}
     ${DEMO ? `<p class="note center">בתצוגה: שם משתמש amit, benny, hila או nir, וכל סיסמה.</p>` : ''}
   </div><p class="note center">משתמשים נפתחים רק על ידי מנהל.</p></div>`;
   $('#lf').onsubmit = async e => {
     e.preventDefault();
-    const r = await run(() => POST('/api/login', formData(e.target)));
+    const r = await run(() => POST('/api/login', { ...formData(e.target), remember: $('#lr').checked }));
     me = r.user; go('home');
   };
-  $('#faceid').onclick = () => toast('זיהוי פנים יופעל אחרי ההעלאה לאוויר');
+  $('#faceid') && ($('#faceid').onclick = passkeyLogin);
 };
+
+// ---------- זיהוי פנים (Passkeys) ----------
+const b64u = { to: buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+  from: s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0)) };
+function passkeySupported() { return !DEMO && !!window.PublicKeyCredential && !!navigator.credentials; }
+async function passkeyLogin() {
+  if (!passkeySupported()) return toast(DEMO ? 'בתצוגה אין זיהוי פנים' : 'המכשיר הזה לא תומך בזיהוי פנים');
+  try {
+    const { options: o, ticket } = await POST('/api/passkey/login/options');
+    const cred = await navigator.credentials.get({ publicKey: { challenge: b64u.from(o.challenge), rpId: o.rpId, timeout: o.timeout, userVerification: o.userVerification, allowCredentials: (o.allowCredentials || []).map(c => ({ ...c, id: b64u.from(c.id) })) } });
+    const r = cred.response;
+    const response = { id: cred.id, rawId: b64u.to(cred.rawId), type: cred.type, clientExtensionResults: cred.getClientExtensionResults?.() || {}, authenticatorAttachment: cred.authenticatorAttachment || undefined,
+      response: { clientDataJSON: b64u.to(r.clientDataJSON), authenticatorData: b64u.to(r.authenticatorData), signature: b64u.to(r.signature), userHandle: r.userHandle ? b64u.to(r.userHandle) : undefined } };
+    const res = await run(() => POST('/api/passkey/login/verify', { ticket, response }));
+    me = res.user; go('home');
+  } catch (e) { if (e?.name === 'NotAllowedError') toast('הזיהוי בוטל. אפשר להיכנס עם סיסמה.'); else if (!e?.status) toast('לא הצלחתי לזהות: ' + (e?.message || '')); }
+}
+async function passkeyRegister() {
+  try {
+    const { options: o, ticket } = await POST('/api/passkey/register/options');
+    const cred = await navigator.credentials.create({ publicKey: { ...o, challenge: b64u.from(o.challenge), user: { ...o.user, id: b64u.from(o.user.id) }, excludeCredentials: (o.excludeCredentials || []).map(c => ({ ...c, id: b64u.from(c.id) })) } });
+    const r = cred.response;
+    const response = { id: cred.id, rawId: b64u.to(cred.rawId), type: cred.type, clientExtensionResults: cred.getClientExtensionResults?.() || {}, authenticatorAttachment: cred.authenticatorAttachment || undefined,
+      response: { clientDataJSON: b64u.to(r.clientDataJSON), attestationObject: b64u.to(r.attestationObject), transports: r.getTransports?.() || [] } };
+    const device = /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Android/.test(navigator.userAgent) ? 'Android' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'מחשב';
+    await run(() => POST('/api/passkey/register/verify', { ticket, response, device }), 'זיהוי הפנים הופעל במכשיר הזה');
+    try { localStorage.setItem('nova-passkey', '1'); } catch {}
+    return true;
+  } catch (e) {
+    if (e?.name === 'InvalidStateError') { try { localStorage.setItem('nova-passkey', '1'); } catch {} toast('זיהוי הפנים כבר פעיל במכשיר הזה'); return true; }
+    if (e?.name === 'NotAllowedError') toast('ההפעלה בוטלה'); else if (!e?.status) toast('לא הצלחתי להפעיל: ' + (e?.message || ''));
+    return false;
+  }
+}
+const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
 
 // הקמה ראשונה: פתיחת המנהל הראשון עם קוד ההקמה שהוגדר ב-Netlify
 function setupView(st) {
@@ -117,6 +154,20 @@ function setupView(st) {
     <label for="s3">סיסמה (לפחות 8 תווים)</label><input id="s3" name="password" type="password" autocomplete="new-password" minlength="8" required>
     <div class="btns"><button class="btn wide">פתיחת המנהל הראשון</button></div></form>` : '<p class="sub center">כדי להתחיל צריך להגדיר SETUP_KEY בהגדרות של Netlify.</p>'}</div></div>`;
   $('#sf') && ($('#sf').onsubmit = async e => { e.preventDefault(); const r = await run(() => POST('/api/setup', formData(e.target)), 'המנהל הראשון נפתח'); me = r.user; go('home'); });
+}
+
+// "החשבון שלי": זיהוי פנים במכשירים, ויציאה
+async function accountSheet() {
+  const keys = DEMO ? [] : await GET('/api/passkeys').catch(() => []);
+  sheet(`<h2>${esc(me.name)}</h2><p class="sub">${esc(me.username)} · ${esc(S.ROLES[me.role])}</p>
+    <h3>כניסה בזיהוי פנים</h3>
+    <div class="list">${keys.map(k => `<div class="row"><div class="main"><div class="t">${esc(k.device || 'מכשיר')}</div><div class="s">נוסף ${esc(String(k.created_at).slice(0, 10))}${k.last_used ? ' · שימוש אחרון ' + esc(String(k.last_used).slice(0, 10)) : ''}</div></div><div class="end"><button class="btn ol sm" data-pkdel="${esc(k.id)}">הסרה</button></div></div>`).join('') || '<p class="empty">עוד לא הופעל באף מכשיר</p>'}</div>
+    ${passkeySupported() ? '<div class="btns"><button class="btn" id="pkadd">הפעלה במכשיר הזה</button></div>' : '<p class="note">המכשיר הזה לא תומך בזיהוי פנים.</p>'}
+    <div class="btns"><button class="btn danger" data-logout2>יציאה מהמערכת</button></div>`, (el, close) => {
+    el.querySelector('#pkadd') && (el.querySelector('#pkadd').onclick = async () => { if (await passkeyRegister()) { close(); accountSheet(); } });
+    el.querySelectorAll('[data-pkdel]').forEach(b => b.onclick = async () => { await run(() => DEL('/api/passkeys/' + encodeURIComponent(b.dataset.pkdel)), 'הוסר'); try { localStorage.removeItem('nova-passkey'); } catch {} close(); accountSheet(); });
+    el.querySelector('[data-logout2]').onclick = async () => { await POST('/api/logout').catch(() => {}); me = null; close(); go('login'); };
+  });
 }
 
 // ---------- מסך הבית ----------
@@ -139,8 +190,13 @@ ROUTES.home = async () => {
       <div class="stat"><div class="n">${c.orders}</div><div class="t">הזמנות בעבודה</div></div>
       <div class="stat"><div class="n">${c.quotes}</div><div class="t">הצעות פתוחות</div></div>
       <div class="stat"><div class="n">${c.leadsNew}</div><div class="t">לידים חדשים</div></div></div>
+    ${passkeySupported() && !lsGet('nova-passkey') && !lsGet('nova-passkey-later') ? `<div class="card stone" id="pkcard"><div class="ttl-row"><h3>כניסה עם זיהוי פנים</h3>${ic('face').replace('<svg', '<svg width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6"')}</div>
+      <p class="s">בפעם הבאה נכנסים במבט אחד, בלי סיסמה. באייפון זה עובד הכי טוב מהאפליקציה שעל מסך הבית.</p>
+      <div class="btns"><button class="btn sm" id="pkon">הפעלה במכשיר הזה</button><button class="btn ol sm" id="pkno">לא עכשיו</button></div></div>` : ''}
     <div class="grid">${tiles.map(([r, k, t, s, n, main]) => `<button class="tile${main ? ' main' : ''}" data-go="${r}"><div class="ic">${ic(k)}</div><div><b>${t}</b><span>${esc(s)}</span></div>${n ? `<i class="badge">${n}</i>` : ''}</button>`).join('')}</div>
     <div class="ft">נובה · שערים, גדרות ופרגולות</div>`, { back: false });
+  $('#pkon') && ($('#pkon').onclick = async () => { if (await passkeyRegister()) $('#pkcard').remove(); });
+  $('#pkno') && ($('#pkno').onclick = () => { try { localStorage.setItem('nova-passkey-later', '1'); } catch {} $('#pkcard').remove(); toast('אפשר להפעיל אחר כך בלחיצה על השם שלך למעלה'); });
 };
 
 // ---------- הזמנות ----------

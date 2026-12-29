@@ -1,7 +1,7 @@
 // כניסה עם שם משתמש וסיסמה. סיסמאות נשמרות כ-scrypt בלבד, הכניסה נשמרת בעוגייה מאובטחת.
 import { scryptSync, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 
-const SESSION_DAYS = 30;
+const SESSION_DAYS = 90;
 
 export function hashPassword(pw) {
   if (!pw || String(pw).length < 8) throw httpError(400, 'הסיסמה צריכה להיות לפחות 8 תווים');
@@ -19,11 +19,13 @@ export function verifyPassword(pw, stored) {
 
 const sha = t => createHash('sha256').update(t).digest('hex');
 
-export async function createSession(db, userId) {
+// remember = "זכור אותי": נשאר מחובר במכשיר 90 יום. בלי זה: עד סגירת הדפדפן, ולכל היותר 12 שעות.
+export async function createSession(db, userId, remember = true) {
   const token = randomBytes(32).toString('base64url');
-  const expires = new Date(Date.now() + SESSION_DAYS * 864e5).toISOString();
+  const expires = new Date(Date.now() + (remember ? SESSION_DAYS * 864e5 : 12 * 3600e3)).toISOString();
   await db.run('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,$3)', [sha(token), userId, expires]);
-  return { token, expires };
+  await db.run('DELETE FROM sessions WHERE expires_at < $1', [new Date().toISOString()]);
+  return { token, expires, remember };
 }
 
 export async function destroySession(db, token) {
@@ -38,8 +40,8 @@ export async function userFromToken(db, token) {
   return { id: row.id, username: row.username, name: row.name, role: row.role };
 }
 
-export function sessionCookie(token, expires, secure) {
-  return `nova_s=${token}; Path=/; HttpOnly; SameSite=Lax; Expires=${new Date(expires).toUTCString()}${secure ? '; Secure' : ''}`;
+export function sessionCookie(token, expires, secure, remember = true) {
+  return `nova_s=${token}; Path=/; HttpOnly; SameSite=Lax${remember ? `; Expires=${new Date(expires).toUTCString()}` : ''}${secure ? '; Secure' : ''}`;
 }
 export const clearCookie = 'nova_s=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0';
 

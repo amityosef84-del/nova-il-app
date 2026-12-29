@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 test('פונקציית Netlify: הקמה ראשונה, כניסה וליד מ-Webhook', async () => {
   delete process.env.DATABASE_URL; delete process.env.PGLITE_DIR;
   process.env.SETUP_KEY = 'setup-test-key';
+  process.env.APP_URL = 'https://nova.example';
   process.env.LEADS_WEBHOOK_KEY = 'hook-test-key';
   const { default: handler } = await import('../netlify/functions/api.mjs');
   const base = 'https://nova.example';
@@ -19,6 +20,21 @@ test('פונקציית Netlify: הקמה ראשונה, כניסה וליד מ-We
   assert.equal((await call('POST', '/api/setup', { key: ' Setup-Test-Key ', username: 'amit', name: 'עמית', password: 'secret-pass' })).status, 200);
   assert.equal((await call('POST', '/api/setup', { key: 'setup-test-key', username: 'x', password: 'secret-pass' })).status, 409);
   assert.equal((await call('GET', '/api/bootstrap')).body.user.username, 'amit');
+  // זיהוי פנים: אפשר לבקש רישום כשמחוברים, ואפשר לבקש כניסה בלי להיות מחובר
+  const reg = (await call('POST', '/api/passkey/register/options')).body;
+  assert.ok(reg.options.challenge && reg.ticket);
+  assert.equal(reg.options.rp.id, 'nova.example');
+  assert.equal(reg.options.authenticatorSelection.userVerification, 'required');
+  const savedCookie = cookie; cookie = '';
+  const lo = (await call('POST', '/api/passkey/login/options')).body;
+  assert.ok(lo.options.challenge && lo.ticket);
+  assert.equal((await call('POST', '/api/passkey/login/verify', { ticket: lo.ticket, response: { id: 'nope' } })).status, 401);
+  assert.equal((await call('POST', '/api/passkey/login/verify', { ticket: lo.ticket, response: { id: 'nope' } })).status, 400); // אותו כרטיס לא עובד פעמיים
+  // בלי "זכור אותי" העוגייה נמחקת בסגירת הדפדפן
+  const r = await handler(new Request(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json', host: 'nova.example' }, body: JSON.stringify({ username: 'amit', password: 'secret-pass', remember: false }) }), {});
+  assert.equal(r.status, 200);
+  assert.ok(!/Expires=/.test(r.headers.get('set-cookie')));
+  cookie = savedCookie;
   // טופס של אלמנטור נשלח כ-form-urlencoded
   assert.equal((await call('POST', '/api/leads/webhook?key=hook-test-key', 'fields[name][value]=רון&fields[phone][value]=050-1234567&fields[message][value]=שער חשמלי', 'application/x-www-form-urlencoded')).status, 200);
   assert.equal((await call('POST', '/api/leads/webhook?key=bad', 'name=x', 'application/x-www-form-urlencoded')).status, 401);

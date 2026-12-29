@@ -9,6 +9,7 @@ import * as priority from './integrations/priority.js';
 import * as leads from './integrations/leads.js';
 import { pullGmailLeads, leadsQuery } from './integrations/gmail-leads.js';
 import { notify } from './push.js';
+import { addPasskeyRoutes } from './passkeys.js';
 
 const S = globalThis.NovaShared;
 const MAX_DOC = 4.2e6; // פונקציות של Netlify מקבלות עד 6MB לבקשה; תמונות מוקטנות בטלפון לפני ההעלאה
@@ -32,8 +33,9 @@ export function makeApi(db) {
     const u = await db.one('SELECT * FROM users WHERE username=$1 AND active', [String(body.username || '').trim().toLowerCase()]);
     if (!u || !verifyPassword(body.password || '', u.pass_hash)) { a.n++; attempts.set(ip, a); throw httpError(401, 'שם המשתמש או הסיסמה לא נכונים'); }
     attempts.delete(ip);
-    const s = await createSession(db, u.id);
-    out.headers['Set-Cookie'] = sessionCookie(s.token, s.expires, secure());
+    const remember = body.remember !== false && body.remember !== 'false';
+    const s = await createSession(db, u.id, remember);
+    out.headers['Set-Cookie'] = sessionCookie(s.token, s.expires, secure(), remember);
     await audit(db, u.id, 'login');
     return { user: { id: u.id, username: u.username, name: u.name, role: u.role } };
   }, { public: true });
@@ -398,6 +400,8 @@ export function makeApi(db) {
     return { ok: true };
   });
   on('POST', '/api/push/test', async ({ user }) => ({ sent: await notify(db, { title: 'בדיקת התראה', body: `שלום ${user.name}, ההתראות עובדות`, url: '/' }) }));
+
+  addPasskeyRoutes({ on, db, secure, need });
 
   // ---------- הרצת בקשה ----------
   handle.syncDocs = syncDocs;

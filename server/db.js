@@ -47,6 +47,14 @@ CREATE TABLE IF NOT EXISTS fin_expense(
   pre_vat double precision, vat double precision, total double precision, due text, method text,
   receipt_no text, notes text, petty_cash double precision, category text, source text NOT NULL DEFAULT 'app');
 
+-- כניסה בזיהוי פנים / טביעת אצבע (Passkeys). נשמר רק המפתח הציבורי של המכשיר.
+CREATE TABLE IF NOT EXISTS passkeys(
+  id text PRIMARY KEY, user_id int NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  public_key text NOT NULL, counter int NOT NULL DEFAULT 0, transports text, device text,
+  created_at text NOT NULL DEFAULT ${NOW}, last_used text);
+CREATE TABLE IF NOT EXISTS webauthn_challenges(
+  id text PRIMARY KEY, challenge text NOT NULL, user_id int, expires_at text NOT NULL);
+
 CREATE TABLE IF NOT EXISTS settings(key text PRIMARY KEY, value text NOT NULL);
 CREATE TABLE IF NOT EXISTS push_subs(endpoint text PRIMARY KEY, user_id int, data text NOT NULL);
 CREATE TABLE IF NOT EXISTS audit(id serial PRIMARY KEY, user_id int, action text, detail text,

@@ -7,7 +7,7 @@
 [functions]
   node_bundler = "esbuild"
   # נטענות כמו שהן מ-node_modules (web-push כתובה ב-CommonJS)
-  external_node_modules = ["web-push", "postgres"]
+  external_node_modules = ["web-push", "postgres", "@simplewebauthn/server"]
 
 [build.environment]
   NODE_VERSION = "22"

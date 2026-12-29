@@ -134,3 +134,4 @@ input[type=checkbox]{width:22px;min-height:22px;height:22px;accent-color:var(--i
 .demo{font-size:12px;text-align:center;color:var(--soft);padding:6px;background:var(--chip);margin:0 -18px}
 @media(max-width:380px){.hero{grid-template-columns:1fr 1fr}.hero .stat:last-child{grid-column:1/-1}}
 @media(prefers-reduced-motion:reduce){.toast,.tile{transition:none}}
+.check{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:15px;margin-top:16px;cursor:pointer}
