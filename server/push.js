@@ -5,7 +5,7 @@ async function lib() {
   if (!process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY) return null;
   if (!webpush) {
     webpush = (await import('web-push')).default;
-    webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:office@example.com', process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
+    webpush.setVapidDetails(process.env.VAPID_SUBJECT || process.env.APP_URL || 'mailto:office@example.com', process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
   }
   return webpush;
 }
