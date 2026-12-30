@@ -171,6 +171,11 @@ async function accountSheet() {
 }
 
 // ---------- מסך הבית ----------
+// ברכה לפי השעה בישראל
+function greeting(d = new Date()) {
+  const h = +new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Asia/Jerusalem' }).format(d);
+  return h >= 5 && h < 12 ? 'בוקר טוב' : h >= 12 && h < 17 ? 'צהריים טובים' : 'ערב טוב';
+}
 ROUTES.home = async () => {
   boot = await GET('/api/bootstrap');
   const c = boot.counts, mgr = me.role === 'manager';
@@ -185,7 +190,7 @@ ROUTES.home = async () => {
     ['chat', 'chat', "צ'אט עם המערכת", 'לשאול ולקבל הסבר', 0],
     ...(mgr ? [['users', 'users', 'ניהול משתמשים', 'פתיחת משתמש ותפקיד', 0], ['settings', 'gear', 'חיבורים והגדרות', 'דרייב, פריוריטי, אתר', 0]] : [])
   ];
-  app.innerHTML = shell(`<h1>בוקר טוב, <b>${esc(me.name)}</b></h1><p class="sub">${new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+  app.innerHTML = shell(`<h1>${greeting()}, <b>${esc(String(me.name).trim().split(/\s+/)[0])}</b></h1><p class="sub">${new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
     <div class="hero" data-go="finance" role="link" style="cursor:pointer">
       <div class="stat"><div class="n">${c.orders}</div><div class="t">הזמנות בעבודה</div></div>
       <div class="stat"><div class="n">${c.quotes}</div><div class="t">הצעות פתוחות</div></div>
